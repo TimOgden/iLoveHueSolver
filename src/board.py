@@ -1,13 +1,13 @@
 import logging
 import pathlib
 from dataclasses import dataclass
-from typing import Self
+from typing import Self, Optional
 
 import cv2
 import numpy as np
+import networkx as nx
 
 from src import img_utils, vision_utils, geometry_utils
-from src.vision_utils import Anchor, Point
 from src.alias_types import Color
 from src.geometry_utils import line_intersection
 from functools import cached_property
@@ -19,11 +19,11 @@ def lerp(a: float, b: float, t_: float) -> float:
 
 @dataclass
 class Piece:
-    center: Point
+    center: tuple[int, int]
     color: Color
-    contour: tuple[np.array]
     is_anchor: bool
     verified: bool = False
+    shape: Optional[str] = None
 
     def __eq__(self, other: Self) -> bool:
         return self.center.x == other.center.x and self.center.y == other.center.y
@@ -81,24 +81,22 @@ class LinePieces:
         c_a, c_b = self.pieces[0].color, self.pieces[1].color
         return tuple(int(lerp(channel_a, channel_b, t)) for channel_a, channel_b in zip(c_a, c_b))
 
-    def point_of_intersection(self, other: Self) -> Point:
+    def point_of_intersection(self, other: Self) -> tuple[int, int]:
         if self.slope == other.slope:
             raise ValueError('No intersection between parallel lines')
         x = (other.b - self.b) / (self.slope - other.slope)
         y = self.eval(x)
-        return Point(int(x), int(y))
+        return int(x), int(y)
 
     def t_to_point(self, t: float) -> tuple[float, float]:
         x, y = lerp(self.pieces[0].x, self.pieces[1].x, t), lerp(self.pieces[0].y, self.pieces[1].y, t)
         return x, y
 
 
+@dataclass
 class Board:
-    def __init__(self, filename: pathlib.Path) -> None:
-        self.original_img = img_utils.load_img(filename)
-        self.current_img = self.original_img.copy()
-        self.grayscale_img = cv2.cvtColor(self.original_img, cv2.COLOR_RGB2GRAY)
-        self.pieces = self.initialize_pieces()
+    filepath: pathlib.Path
+    pieces: nx.Graph
 
     @cached_property
     def anchors(self) -> list[Piece]:
@@ -111,30 +109,6 @@ class Board:
     @property
     def is_solved(self) -> bool:
         return len(self.floating_pieces) == 0
-
-    def initialize_pieces(self) -> list[Piece]:
-        logging.info('Initializing pieces...')
-        contours = vision_utils.find_contours(self.original_img)
-        anchors = vision_utils.find_anchors(self.original_img)
-        pieces = []
-        for contour in contours:
-            (x, y), radius = cv2.minEnclosingCircle(contour)
-
-            if radius < 5:
-                continue
-
-            color = self.original_img[int(y), int(x), :]
-            # TODO: could optimize this line
-            anchor = next((anchor for anchor in anchors
-                          if cv2.pointPolygonTest(contour, (anchor.x, anchor.y), False) == 1), None)
-
-            if anchor:
-                # grab color offset by bubble
-                color = self.original_img[int(y) + 12, int(x), :]
-            new_piece = Piece(center=Point(int(x), int(y)), color=color, is_anchor=anchor is not None, contour=contour)
-            if new_piece not in pieces:
-                pieces.append(new_piece)
-        return pieces
 
     def get_basis_lines(self) -> tuple[LinePieces, LinePieces]:
         pieces = np.random.choice(self.anchors, 4, replace=False)
@@ -252,4 +226,28 @@ class Board:
 
     def color_to_screen_coordinate(self, color: Color) -> tuple[int, int]:
         raise NotImplementedError()
+
+
+def initialize_pieces_graph(img) -> nx.Graph:
+    contours = vision_utils.find_contours(img)
+    anchors = vision_utils.find_anchors(img)
+    pieces = []
+    for contour in contours:
+        (x, y), radius = cv2.minEnclosingCircle(contour)
+
+        if radius < 5:
+            continue
+
+        color = img[int(y), int(x), :]
+        # TODO: could optimize this line
+        anchor = next((anchor for anchor in anchors
+                      if cv2.pointPolygonTest(contour, (anchor.x, anchor.y), False) == 1), None)
+
+        if anchor:
+            # grab color offset by bubble
+            color = img[int(y) + 12, int(x), :]
+        new_piece = Piece(center=(int(x), int(y)), color=color, is_anchor=anchor is not None, contour=contour)
+        if new_piece not in pieces:
+            pieces.append(new_piece)
+    return pieces
 

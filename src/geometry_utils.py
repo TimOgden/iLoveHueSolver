@@ -1,10 +1,13 @@
+import dataclasses
+
+import cv2
 import numpy as np
 from typing import TYPE_CHECKING
 
 import scipy as scipy
 
 # from board import LinePieces
-from alias_types import LinePoints
+from src.alias_types import LinePoints
 
 
 def slope(line: LinePoints) -> float:
@@ -81,4 +84,39 @@ def get_t_value(p1: tuple[float, float], p2: tuple[float, float], p: tuple[float
 
     t = ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / ((x2 - x1) ** 2 + (y2 - y1) ** 2)
     return t
+
+
+@dataclasses.dataclass
+class Shape:
+    shape_type: str
+    line_segment_midpoint: tuple[int, int]
+    line_segment_normal: tuple[int, int]
+
+
+def match_shapes(contours: list[np.array]) -> list[Shape]:
+    shapes = []
+    for contour in contours:
+        perimeter = cv2.arcLength(contour, True)
+        approx = cv2.approxPolyDP(contour, 0.002 * perimeter, True)
+        approx = np.squeeze(approx)
+        midpoint = tuple(np.mean([approx[0], approx[1]], axis=0))
+        vector = np.subtract(approx[1, :], approx[0, :])
+        perpendicular = (-vector[1], vector[0])
+
+        shape_type = None
+        if len(approx) == 8:
+            shape_type = 'oct'
+        elif len(approx) == 6:
+            shape_type = 'hex'
+        elif len(approx) == 5:
+            shape_type = 'pent'
+        elif len(approx) == 4:
+            shape_type = 'sq'
+        elif len(approx) == 3:
+            shape_type = 'tr'
+        else:
+            shape_type = f'NA {len(approx)}'
+
+        shapes.append(Shape(shape_type, midpoint, perpendicular))
+    return shapes
 
