@@ -5,6 +5,7 @@ import numpy as np
 from typing import TYPE_CHECKING
 
 import scipy as scipy
+from matplotlib import pyplot as plt
 
 # from board import LinePieces
 from src.alias_types import LinePoints
@@ -88,9 +89,39 @@ def get_t_value(p1: tuple[float, float], p2: tuple[float, float], p: tuple[float
 
 @dataclasses.dataclass
 class Shape:
-    shape_type: str
-    line_segment_midpoint: tuple[int, int]
+    num_sides: int
     line_segment_normal: tuple[int, int]
+
+    def render(self, img: np.array, center: tuple[float, float], rotation_modulo: int, color=(0,255,0)) -> np.array:
+        cx, cy = float(center[0]), float(center[1])
+        n = self.num_sides
+        theta = 2.0 * np.pi / n
+        half_ang = np.pi / n
+
+        R = 70.0
+        nx, ny = self.line_segment_normal
+
+        norm = np.hypot(nx, ny)
+        if norm == 0:
+            alpha = 0
+        else:
+            nx_u, ny_u = nx / norm, ny / norm
+            alpha = np.arctan2(ny_u, nx_u)
+
+        theta0 = alpha - half_ang
+        theta0 += rotation_modulo * theta
+
+        verts = []
+        for k in range(n):
+            ang = theta0 + k * theta
+            vx = cx + R * np.cos(ang)
+            vy = cy + R * np.sin(ang)
+            verts.append((int(round(vx)), int(round(vy))))
+
+        pts = np.array(verts, dtype=np.int32).reshape((-1, 1, 2))
+        out = img.copy()
+        cv2.fillPoly(out, [pts], color)
+        return out
 
 
 def match_shapes(contours: list[np.array]) -> list[Shape]:
@@ -99,24 +130,27 @@ def match_shapes(contours: list[np.array]) -> list[Shape]:
         perimeter = cv2.arcLength(contour, True)
         approx = cv2.approxPolyDP(contour, 0.002 * perimeter, True)
         approx = np.squeeze(approx)
-        midpoint = tuple(np.mean([approx[0], approx[1]], axis=0))
         vector = np.subtract(approx[1, :], approx[0, :])
         perpendicular = (-vector[1], vector[0])
 
-        shape_type = None
-        if len(approx) == 8:
-            shape_type = 'oct'
-        elif len(approx) == 6:
-            shape_type = 'hex'
-        elif len(approx) == 5:
-            shape_type = 'pent'
-        elif len(approx) == 4:
-            shape_type = 'sq'
-        elif len(approx) == 3:
-            shape_type = 'tr'
-        else:
-            shape_type = f'NA {len(approx)}'
+        num_sides = len(approx)
+        if num_sides not in [8, 6, 5, 4, 3]:
+            raise NotImplementedError(f'Invalid # sides: {len(approx)}')
 
-        shapes.append(Shape(shape_type, midpoint, perpendicular))
+        shapes.append(Shape(num_sides, perpendicular))
     return shapes
 
+
+BOARD_SHAPE = (2340, 1080)
+
+
+def main():
+    shape = Shape(8, line_segment_normal=(1, 0))
+    img = np.zeros((BOARD_SHAPE[0], BOARD_SHAPE[1], 3))
+    out = shape.render(img, (500, 500), 0)
+    plt.imshow(out)
+    plt.show()
+
+
+if __name__ == '__main__':
+    main()

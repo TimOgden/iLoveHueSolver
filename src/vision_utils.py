@@ -194,7 +194,7 @@ def main():
     img = img_utils.load_img(filename)
     labels, label_img, g = identify_pieces_graph(img)
 
-    fig, ax = plt.subplots(ncols=2, sharex=True, sharey=True, figsize=(6, 8))
+    fig, ax = plt.subplots(ncols=3, sharex=True, sharey=True, figsize=(6, 8))
     ax[0].imshow(img)
     ax[1].imshow(label_img)
 
@@ -210,14 +210,15 @@ def main():
         pos[node] = (x, y)
         colors.append(color)
         # shape_labels[node] = shape.shape_type
-        mid = shape.line_segment_midpoint
         normal = shape.line_segment_normal
 
         scale = .5
-        end = (mid[0] + normal[0] * scale,
-               mid[1] + normal[1] * scale)
-        ax[1].annotate('', xy=end, xytext=mid, arrowprops={'arrowstyle': '->', 'color': 'w'})
+        end = (x + normal[0] * scale,
+               y + normal[1] * scale)
+        ax[1].annotate('', xy=end, xytext=(x, y), arrowprops={'arrowstyle': '->', 'color': 'w'})
     nx.draw(g, pos=pos, ax=ax[1], node_color=colors, edgecolors='black', node_size=15, labels=shape_labels)
+
+
     plt.show()
 
 

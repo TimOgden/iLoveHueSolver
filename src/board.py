@@ -11,86 +11,17 @@ from src import img_utils, vision_utils, geometry_utils
 from src.alias_types import Color
 from src.geometry_utils import line_intersection
 from functools import cached_property
+from src.pieces import Piece
+
+BOARD_SHAPE = (1080, 2340)
 
 
 def lerp(a: float, b: float, t_: float) -> float:
     return a * (1 - t_) + b * t_
 
 
-@dataclass
-class Piece:
-    center: tuple[int, int]
-    color: Color
-    is_anchor: bool
-    verified: bool = False
-    shape: Optional[str] = None
-
-    def __eq__(self, other: Self) -> bool:
-        return self.center.x == other.center.x and self.center.y == other.center.y
-
-    @cached_property
-    def area(self):
-        return cv2.contourArea(self.contour)
-
-    @property
-    def pos(self) -> tuple[int, int]:
-        return self.center.x, self.center.y
-
-    @property
-    def x(self) -> int:
-        return self.center.x
-
-    @property
-    def y(self) -> int:
-        return self.center.y
-
-    def is_same_shape(self, other: Self) -> bool:
-        if self.area == 0:
-            raise ValueError(f'{str(self)} has no area')
-
-        if len(self.contour) != len(other.contour):
-            return False
-
-        if other.area == 0:
-            return False
-
-        if abs(1 - abs(self.area / other.area)) > 1E-1:
-            return False
-        return True
-
-
-@dataclass
 class LinePieces:
-    pieces: tuple[Piece, Piece]
-
-    @property
-    def slope(self) -> float:
-        try:
-            return (self.pieces[1].y - self.pieces[0].y) / (self.pieces[1].x - self.pieces[0].x)
-        except ZeroDivisionError:
-            return np.inf
-
-    @property
-    def b(self) -> float:
-        return self.pieces[0].y - self.slope * self.pieces[0].x
-
-    def eval(self, x: float) -> float:
-        return self.slope * x + self.b
-
-    def color_at(self, t: float) -> Color:
-        c_a, c_b = self.pieces[0].color, self.pieces[1].color
-        return tuple(int(lerp(channel_a, channel_b, t)) for channel_a, channel_b in zip(c_a, c_b))
-
-    def point_of_intersection(self, other: Self) -> tuple[int, int]:
-        if self.slope == other.slope:
-            raise ValueError('No intersection between parallel lines')
-        x = (other.b - self.b) / (self.slope - other.slope)
-        y = self.eval(x)
-        return int(x), int(y)
-
-    def t_to_point(self, t: float) -> tuple[float, float]:
-        x, y = lerp(self.pieces[0].x, self.pieces[1].x, t), lerp(self.pieces[0].y, self.pieces[1].y, t)
-        return x, y
+    ...
 
 
 @dataclass
@@ -109,11 +40,6 @@ class Board:
     @property
     def is_solved(self) -> bool:
         return len(self.floating_pieces) == 0
-
-    def get_basis_lines(self) -> tuple[LinePieces, LinePieces]:
-        pieces = np.random.choice(self.anchors, 4, replace=False)
-        line_a, line_b = LinePieces((pieces[0], pieces[1])), LinePieces((pieces[2], pieces[3]))
-        return line_a, line_b
 
     def display(self) -> None:
         img_utils.display_img(self.current_img)
@@ -228,26 +154,10 @@ class Board:
         raise NotImplementedError()
 
 
-def initialize_pieces_graph(img) -> nx.Graph:
-    contours = vision_utils.find_contours(img)
-    anchors = vision_utils.find_anchors(img)
-    pieces = []
-    for contour in contours:
-        (x, y), radius = cv2.minEnclosingCircle(contour)
+def render_pieces_graph(g: nx.Graph) -> np.array:
+    img_shape = (BOARD_SHAPE[0], BOARD_SHAPE[1], 3)
+    img = np.zeros(img_shape)
+    for node_idx in g.nodes(data=True):
+        piece = g.nodes[node_idx]['piece']
 
-        if radius < 5:
-            continue
-
-        color = img[int(y), int(x), :]
-        # TODO: could optimize this line
-        anchor = next((anchor for anchor in anchors
-                      if cv2.pointPolygonTest(contour, (anchor.x, anchor.y), False) == 1), None)
-
-        if anchor:
-            # grab color offset by bubble
-            color = img[int(y) + 12, int(x), :]
-        new_piece = Piece(center=(int(x), int(y)), color=color, is_anchor=anchor is not None, contour=contour)
-        if new_piece not in pieces:
-            pieces.append(new_piece)
-    return pieces
 
